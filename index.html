@@ -1,0 +1,222 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <title>CarDJ Remote</title>
+  <style>
+    :root {
+      --bg: #0f1115;
+      --card: #1b1e24;
+      --accent: #3186ff;
+      --text: #f3f4f6;
+      --muted: #9ca3af;
+      --border: #2d3139;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      padding: 18px 16px 36px;
+      font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    .header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      margin-bottom: 14px;
+    }
+    .title { font-size: 20px; font-weight: 700; }
+    .pill {
+      font-size: 12px;
+      padding: 4px 10px;
+      border-radius: 999px;
+      background: #242933;
+      color: var(--muted);
+    }
+    .pill.live { background: #143522; color: #50e389; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 18px;
+      padding: 18px;
+      margin-bottom: 14px;
+    }
+    .track { font-size: 20px; font-weight: 700; margin-bottom: 4px; }
+    .artist { font-size: 15px; color: var(--muted); margin-bottom: 18px; }
+    .controls {
+      display: grid;
+      grid-template-columns: 1fr 1.3fr 1fr;
+      gap: 10px;
+    }
+    button {
+      border: none;
+      border-radius: 14px;
+      padding: 16px 12px;
+      font-size: 16px;
+      font-weight: 600;
+      background: #262a33;
+      color: var(--text);
+      cursor: pointer;
+    }
+    button:active { transform: scale(0.97); }
+    button.primary { background: var(--accent); color: #fff; }
+    .row { display: flex; gap: 8px; }
+    input {
+      flex: 1;
+      background: #12141a;
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 13px 14px;
+      color: var(--text);
+      font-size: 15px;
+    }
+    .section-title {
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--muted);
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      margin: 0 0 12px;
+    }
+    .playlist-item {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 12px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .playlist-item:last-child { border-bottom: none; padding-bottom: 0; }
+    .playlist-name { font-size: 16px; font-weight: 600; }
+    .small-btn { padding: 9px 14px; font-size: 14px; border-radius: 10px; }
+    .del-btn { background: transparent; color: #f87171; padding: 9px 10px; }
+    .add-box { display: flex; flex-direction: column; gap: 8px; margin-top: 12px; }
+  </style>
+</head>
+<body>
+  <div class="header">
+    <div class="title">CarDJ Remote</div>
+    <div id="statusPill" class="pill">Connecting…</div>
+  </div>
+
+  <div class="card">
+    <div id="trackTitle" class="track">Nothing playing</div>
+    <div id="trackArtist" class="artist">Open YouTube Music on Pixel</div>
+    <div class="controls">
+      <button onclick="sendCmd({ action: 'previous' })">⏮ Prev</button>
+      <button id="playPauseBtn" class="primary" onclick="sendCmd({ action: 'toggle' })">▶ Play</button>
+      <button onclick="sendCmd({ action: 'next' })">Next ⏭</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-title">Search &amp; Play on YouTube Music</div>
+    <div class="row">
+      <input id="searchInput" type="text" placeholder="Song, artist, or vibe..." />
+      <button class="primary small-btn" onclick="searchPlay()">Play</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <div class="section-title">Saved Playlists</div>
+    <div id="playlistList"></div>
+    <div class="add-box">
+      <input id="plName" type="text" placeholder="Playlist name (e.g., Road Trip)" />
+      <input id="plUrl" type="url" placeholder="Paste YouTube Music playlist URL..." />
+      <button class="small-btn" onclick="addPlaylist()">+ Save Playlist</button>
+    </div>
+  </div>
+
+  <script>
+    let ws = null;
+
+    function connect() {
+      const proto = location.protocol === "https:" ? "wss:" : "ws:";
+      ws = new WebSocket(`${proto}//${location.host}/ws`);
+      const pill = document.getElementById("statusPill");
+
+      ws.onopen = () => {
+        pill.textContent = "Connected";
+        pill.className = "pill live";
+      };
+
+      ws.onmessage = (event) => {
+        const state = JSON.parse(event.data);
+        renderState(state);
+      };
+
+      ws.onclose = () => {
+        pill.textContent = "Reconnecting…";
+        pill.className = "pill";
+        setTimeout(connect, 1500);
+      };
+    }
+
+    function sendCmd(cmd) {
+      if (ws && ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(cmd));
+      }
+    }
+
+    function searchPlay() {
+      const input = document.getElementById("searchInput");
+      const q = input.value.trim();
+      if (!q) return;
+      sendCmd({ action: "search_play", query: q });
+      input.value = "";
+    }
+
+    function addPlaylist() {
+      const nameEl = document.getElementById("plName");
+      const urlEl = document.getElementById("plUrl");
+      const name = nameEl.value.trim();
+      const url = urlEl.value.trim();
+      if (!name || !url) return;
+      sendCmd({ action: "add_playlist", name, url });
+      nameEl.value = "";
+      urlEl.value = "";
+    }
+
+    function renderState(state) {
+      document.getElementById("trackTitle").textContent = state.title || "Nothing playing";
+      document.getElementById("trackArtist").textContent = state.artist || "";
+      document.getElementById("playPauseBtn").textContent = state.isPlaying ? "⏸ Pause" : "▶ Play";
+
+      const listEl = document.getElementById("playlistList");
+      listEl.innerHTML = "";
+      (state.playlists || []).forEach((pl) => {
+        const row = document.createElement("div");
+        row.className = "playlist-item";
+
+        const name = document.createElement("div");
+        name.className = "playlist-name";
+        name.textContent = pl.name;
+
+        const actions = document.createElement("div");
+        actions.className = "row";
+
+        const playBtn = document.createElement("button");
+        playBtn.className = "primary small-btn";
+        playBtn.textContent = "Open";
+        playBtn.onclick = () => sendCmd({ action: "open_playlist", url: pl.url });
+
+        const delBtn = document.createElement("button");
+        delBtn.className = "del-btn";
+        delBtn.textContent = "✕";
+        delBtn.onclick = () => sendCmd({ action: "remove_playlist", id: pl.id });
+
+        actions.appendChild(playBtn);
+        actions.appendChild(delBtn);
+        row.appendChild(name);
+        row.appendChild(actions);
+        listEl.appendChild(row);
+      });
+    }
+
+    connect();
+  </script>
+</body>
+</html>
